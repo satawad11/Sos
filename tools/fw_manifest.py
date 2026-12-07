@@ -8,7 +8,8 @@ partition holding the LoRaWAN keys are left untouched when the dashboard flashes
 import datetime, hashlib, json, pathlib, re, sys
 
 BOARDS = {  # env → (chip name esptool reports, label shown in the dashboard)
-    "heltec_v2":     ("ESP32",    "Heltec V2 (ESP32 + SX1276)"),
+    "heltec_v2":     ("ESP32",    "Heltec V2.1 (ESP32 + SX1276)"),
+    "heltec_v2_0":   ("ESP32",    "Heltec V2.0 (ESP32 + SX1276)"),
     "heltec_v3":     ("ESP32-S3", "Heltec V3 (ESP32-S3 + SX1262)"),
     "heltec_v3_gps": ("ESP32-S3", "Heltec V3 + GPS"),
 }

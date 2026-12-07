@@ -56,23 +56,26 @@ async function sha256hex(u8){const h=await crypto.subtle.digest("SHA-256",u8);re
 
 async function fwCard(box,ds){
   const m=await fwLatest(true);const ok=SerialLink.supported();
-  if(!m?.available){box.innerHTML=`<h3>อัปเดตเฟิร์มแวร์ผ่าน USB</h3><div class="warn">ยังไม่มีไฟล์เฟิร์มแวร์บนเซิร์ฟเวอร์ — ไฟล์จะมาเองหลัง GitHub build เสร็จ แล้วกด "ตรวจหาเวอร์ชันใหม่" หรือ "อัปเดตระบบ" ที่หน้าอัปเดตระบบ${role==="admin"?' หรือกดปุ่มด้านล่าง':""}</div>${role==="admin"?'<button class="btn" id="fwsync">ดึงไฟล์เฟิร์มแวร์จาก GitHub</button>':""}`;
+  if(!m?.available){box.innerHTML=`<h3>ติดตั้ง / อัปเดตเฟิร์มแวร์ผ่าน USB</h3><div class="warn">ยังไม่มีไฟล์เฟิร์มแวร์บนเซิร์ฟเวอร์ — ไฟล์จะมาเองหลัง GitHub build เสร็จ แล้วกด "ตรวจหาเวอร์ชันใหม่" หรือ "อัปเดตระบบ" ที่หน้าอัปเดตระบบ${role==="admin"?' หรือกดปุ่มด้านล่าง':""}</div>${role==="admin"?'<button class="btn" id="fwsync">ดึงไฟล์เฟิร์มแวร์จาก GitHub</button>':""}`;
     $("#fwsync")&&($("#fwsync").onclick=guard(async()=>{await api("/system/update",{method:"POST",body:{action:"firmware"}});toast("ส่งคำขอแล้ว รอประมาณ 10 วินาทีแล้วเปิดหน้านี้ใหม่","info")}));return}
   const vs=[...new Set(m.builds.map(b=>b.version))];
   const refreshFirmware=document.createElement("button");refreshFirmware.className="btn";refreshFirmware.textContent="ดึงเฟิร์มแวร์ล่าสุดจาก GitHub";
   refreshFirmware.onclick=guard(async()=>{await api("/system/update",{method:"POST",body:{action:"firmware"}});toast("ส่งคำขอดึงไฟล์แล้ว รอสักครู่แล้วเปิดหน้านี้ใหม่")});
   if(role==="admin")setTimeout(()=>{if(document.body.contains(box))box.append(refreshFirmware)},0);
-  box.innerHTML=`<h3>อัปเดตเฟิร์มแวร์ผ่าน USB</h3>
+  box.innerHTML=`<h3>ติดตั้ง / อัปเดตเฟิร์มแวร์ผ่าน USB</h3>
    <p class="mut">เฟิร์มแวร์ล่าสุด <b>${esc(vs.join(", "))}</b> · build ${esc(m.commit)} เมื่อ ${fmt(m.built_at)} · อัปเดตเฉพาะโปรแกรม คีย์ LoRaWAN และการตั้งค่าในเครื่องยังอยู่ ไม่ต้องติดตั้งใหม่</p>
    ${ok?"":'<div class="warn">เบราว์เซอร์นี้ไม่รองรับ Web Serial — ใช้ Chrome หรือ Edge บนคอมพิวเตอร์</div>'}
-   <ol class="mut"><li>เสียบเครื่องด้วยสาย USB (ต้องเป็นสายที่ส่งข้อมูลได้ ไม่ใช่สายชาร์จอย่างเดียว) เข้าคอมพิวเตอร์เครื่องนี้</li><li>ปิดหน้าต่างอื่นที่เปิดพอร์ตนี้อยู่ (Serial Monitor, PlatformIO)</li><li>กด "เริ่มอัปเดต" แล้วเลือกพอร์ตของเครื่อง ระหว่างเขียนห้ามถอดสาย</li></ol>
-   <div class="row">บอร์ด <select id="fwenv"><option value="">ตรวจอัตโนมัติ</option>${m.builds.map(b=>`<option value="${esc(b.env)}">${esc(b.label)} · ${esc(b.version)}</option>`).join("")}</select>
-    <button class="btn p" id="fwgo" ${ok?"":"disabled"}>เริ่มอัปเดต</button></div>
+   <ol class="mut"><li>เสียบเครื่องด้วยสาย USB (ต้องเป็นสายที่ส่งข้อมูลได้ ไม่ใช่สายชาร์จอย่างเดียว) เข้าคอมพิวเตอร์เครื่องนี้</li><li>ปิดหน้าต่างอื่นที่เปิดพอร์ตนี้อยู่ (Serial Monitor, PlatformIO)</li><li>เลือกรุ่นบอร์ด กด "เริ่มติดตั้ง" แล้วเลือกพอร์ตของเครื่อง ระหว่างเขียนห้ามถอดสาย</li></ol>
+   <div class="row">รุ่นบอร์ด <select id="fwenv"><option value="" selected disabled>-- เลือกรุ่นบอร์ด --</option>${m.builds.map(b=>`<option value="${esc(b.env)}">${esc(b.label)} · ${esc(b.version)}</option>`).join("")}</select>
+    <button class="btn p" id="fwgo" disabled>เริ่มติดตั้ง</button></div>
+   <p class="mut">ดูรุ่นที่พิมพ์บนแผ่นวงจรก่อนเลือก: V2.0 ใช้ขาปุ่ม GPIO23, V2.1 ใช้ GPIO13, V3 ใช้ GPIO4 · ระบบจะตรวจชิปซ้ำก่อนเขียน</p>
    <div id="fwsteps"></div>`;
-  $("#fwgo").onclick=()=>fwRun(m,ds||[],$("#fwenv").value);
+  const env=$("#fwenv"),go=$("#fwgo");env.onchange=()=>{go.disabled=!ok||!env.value};
+  go.onclick=()=>fwRun(m,ds||[],env.value);
 }
 
 async function fwRun(m,ds,pick){
+  if(!pick){toast("กรุณาเลือกรุ่นบอร์ดก่อนติดตั้ง","warn");return}
   const S=[["usb","เชื่อมต่อและอ่านข้อมูลเครื่อง"],["chip","เข้าโหมดอัปเดตและตรวจชิป"],["dl","ดาวน์โหลดและตรวจไฟล์เฟิร์มแวร์"],["write","เขียนเฟิร์มแวร์ลงเครื่อง"],["boot","รีสตาร์ตและยืนยันเวอร์ชันใหม่"]];
   const box=$("#fwsteps"),go=$("#fwgo");if(!box)return;go.disabled=true;
   box.innerHTML=`<ol class="fws">${S.map(([k,t])=>`<li data-k="${k}"><span class="fwi"></span><span class="fwt">${t}<small></small></span></li>`).join("")}</ol><div class="fwbar" hidden><span></span></div><div id="fwres"></div>`;
