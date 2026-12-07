@@ -27,7 +27,10 @@ class Env(BaseSettings):
     update_dir: str = "/update"   # shared with the host updater (infra/update ↔ /update); see docs/UPDATE.md
     # JSON list of approved gateway bundles. Example:
     # [{"version":"1.2.0","url":"https://github.com/org/repo/releases/download/gw-1.2.0/gateway.tar.gz","sha256":"..."}]
-    gateway_releases_json: str = "[]"
+    gateway_releases_json: str = (
+        '[{"version":"4","url":"https://github.com/satawad11/Sos/releases/download/'
+        'gateway-v4/gateway-v4.tar.gz","sha256":"a9720eddebef85a34db55b596b0b2e503e31f557237a2d3bf3f4b4bb207e8625"}]'
+    )
 
 
 env = Env()
