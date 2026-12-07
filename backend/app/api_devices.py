@@ -14,7 +14,7 @@ from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 from .api import EUI_RE, get_engine, iso
-from .config import env
+from .config import DEFAULT_GATEWAY_RELEASES_JSON, env
 
 router = APIRouter(prefix="/api")
 
@@ -587,7 +587,7 @@ class GatewayConfigIn(BaseModel):
 
 
 def _releases() -> list[dict]:
-    try: rows = json.loads(env.gateway_releases_json or "[]")
+    try: rows = json.loads(env.gateway_releases_json or DEFAULT_GATEWAY_RELEASES_JSON)
     except ValueError: return []
     out = []
     for x in rows if isinstance(rows, list) else []:
