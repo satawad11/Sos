@@ -89,7 +89,10 @@ def put_setting(key: str, value: dict, db: Session = Depends(get_db), u=Depends(
         defaults = settings_store.get(db, "device_defaults")
         longest = max([defaults["heartbeat_min"]] + [
             settings_store.effective_device_cfg(db, d)["heartbeat_min"]
-            for d in db.query(Device).filter(Device.lifecycle.in_(("ready", "active"))).all()])
+            # Only deployed buttons are monitored for silence.  A spare/ready button may intentionally
+            # keep a battery-saving override and must not prevent a faster offline threshold for the
+            # active fleet.
+            for d in db.query(Device).filter(Device.lifecycle == "active").all()])
         if d_ < longest * 1.5:
             raise HTTPException(422, f"เวลาออฟไลน์ต้องไม่น้อยกว่า {longest * 1.5:g} นาที ตามรอบรายงานของปุ่มที่ใช้งาน")
         value = {"device_offline_min": d_, "gateway_offline_min": g_}

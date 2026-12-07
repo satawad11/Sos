@@ -603,6 +603,15 @@ def test_system_alert_settings_and_test_button(env_):
     assert P("offline", {"device_offline_min": 90, "gateway_offline_min": "5"}).status_code == 422
     assert P("offline", {"device_offline_min": 3, "gateway_offline_min": 5}).status_code == 422
     assert P("offline", {"device_offline_min": 90, "gateway_offline_min": 7}).json()["gateway_offline_min"] == 7
+    # A spare/ready button with a slower per-device heartbeat is not monitored and must not block
+    # a faster offline threshold for deployed (active) buttons.
+    assert P("device_defaults", {"heartbeat_min": 5, "poll_s": 10, "buzzer": 2, "hold_ms": 1500}).status_code == 200
+    with SessionLocal() as db:
+        db.add(Device(dev_eui="70b3d57ed0000099", lifecycle="ready", label="spare",
+                      config_override={"heartbeat_min": 60}))
+        db.commit()
+    assert P("offline", {"device_offline_min": 15, "gateway_offline_min": 3}).json() == {
+        "device_offline_min": 15, "gateway_offline_min": 3}
 
 
 def test_ensure_columns_backfills_defaults_for_existing_rows():
