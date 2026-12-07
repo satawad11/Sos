@@ -74,11 +74,12 @@ async function fwCard(box,ds){
   go.onclick=()=>fwRun(m,ds||[],env.value);
 }
 
-async function fwRun(m,ds,pick){
+async function fwRun(m,ds,pick,ui={}){
   if(!pick){toast("กรุณาเลือกรุ่นบอร์ดก่อนติดตั้ง","warn");return}
   const S=[["usb","เชื่อมต่อและอ่านข้อมูลเครื่อง"],["chip","เข้าโหมดอัปเดตและตรวจชิป"],["dl","ดาวน์โหลดและตรวจไฟล์เฟิร์มแวร์"],["write","เขียนเฟิร์มแวร์ลงเครื่อง"],["boot","รีสตาร์ตและยืนยันเวอร์ชันใหม่"]];
-  const box=$("#fwsteps"),go=$("#fwgo");if(!box)return;go.disabled=true;
-  box.innerHTML=`<ol class="fws">${S.map(([k,t])=>`<li data-k="${k}"><span class="fwi"></span><span class="fwt">${t}<small></small></span></li>`).join("")}</ol><div class="fwbar" hidden><span></span></div><div id="fwres"></div>`;
+  const box=$(ui.box||"#fwsteps"),go=$(ui.go||"#fwgo");if(!box)return null;go.disabled=true;
+  box.innerHTML=`<ol class="fws">${S.map(([k,t])=>`<li data-k="${k}"><span class="fwi"></span><span class="fwt">${t}<small></small></span></li>`).join("")}</ol><div class="fwbar" hidden><span></span></div><div class="fwresult"></div>`;
+  const res=ui.result?$(ui.result):box.querySelector(".fwresult");
   const set=(k,state,note)=>{const li=box.querySelector(`[data-k=${k}]`);if(!li)return;li.className="s-"+state;if(note!=null)li.querySelector("small").textContent=note?" — "+note:""};
   const bar=box.querySelector(".fwbar"),barS=bar.querySelector("span");
   let port=null,link=null,transport=null,cur=null,before={fw:"",eui:""},build=null,step="usb";
@@ -87,7 +88,7 @@ async function fwRun(m,ds,pick){
     return {fw:(l.match(/fw=([\d.]+)/)||[])[1]||"",eui:(l.match(/deveui=([0-9a-f]{16})/i)||[])[1]?.toLowerCase()||"",prov:/provisioned=1/.test(l)}};
   try{
     // 1 — what is plugged in? (an empty or broken board may not answer: allowed to continue)
-    set("usb","run");port=await navigator.serial.requestPort();link=new SerialLink();await link.open(port);
+    set("usb","run");port=ui.port||await navigator.serial.requestPort();link=new SerialLink();await link.open(port);
     try{before=await readInfo(link)}catch(e){before={fw:"",eui:""}}
     await link.close();link=null;
     cur=ds.find(d=>d.dev_eui===before.eui);
@@ -125,48 +126,57 @@ async function fwRun(m,ds,pick){
       try{link=new SerialLink();await link.open(port);after=await readInfo(link)}catch(e){}finally{if(link){await link.close();link=null}}
       if(!after){const ps=await navigator.serial.getPorts();if(ps.length===1&&ps[0]!==port)port=ps[0]}}   // native-USB boards come back as a new port
     if(!after){set("boot","warn","เขียนสำเร็จแต่อ่านเวอร์ชันกลับไม่ได้ — ถอดเสียบสาย USB แล้วดูเวอร์ชันในหน้าอุปกรณ์หลังเครื่องส่ง heartbeat");await report(true,"no INFO after reboot");
-      $("#fwres").innerHTML=`<div class="warn">เขียนเฟิร์มแวร์ ${esc(build.version)} สำเร็จ แต่ยืนยันหลังรีสตาร์ตไม่ได้</div>`;return}
+      res.innerHTML=`<div class="warn">เขียนเฟิร์มแวร์ ${esc(build.version)} สำเร็จ แต่ยืนยันหลังรีสตาร์ตไม่ได้</div>`;return {port,build,verified:false}}
     if(after.fw!==build.version)throw new Error(`เครื่องรีสตาร์ตแล้วยังรายงานเวอร์ชัน ${after.fw||"?"} (ควรเป็น ${build.version})`);
     if(before.eui&&after.eui&&after.eui!==before.eui)throw new Error(`DevEUI เปลี่ยนจาก ${before.eui} เป็น ${after.eui} — ตรวจการติดตั้งเครื่องนี้ใหม่`);
     before.eui=before.eui||after.eui;
     set("boot","ok",`เวอร์ชัน ${after.fw}${after.prov?" · คีย์ LoRaWAN ยังอยู่":" · เครื่องยังไม่ได้ติดตั้งคีย์ (ใช้ขั้นตอนติดตั้งด้านบน)"}`);
     await report(true);FWT=0;
-    $("#fwres").innerHTML=`<div class="fwdone">${ico("check")}<div><b>อัปเดตเป็นเวอร์ชัน ${esc(after.fw)} สำเร็จ</b><br><span class="mut">${cur?esc(cur.label)+" · ":""}ถอดสาย USB แล้วนำเครื่องไปติดตั้งได้ เครื่องจะเชื่อมต่อเครือข่ายใหม่เอง</span></div></div>`;
+    res.innerHTML=`<div class="fwdone">${ico("check")}<div><b>อัปเดตเป็นเวอร์ชัน ${esc(after.fw)} สำเร็จ</b><br><span class="mut">${cur?esc(cur.label)+" · ":""}ถอดสาย USB แล้วนำเครื่องไปติดตั้งได้ เครื่องจะเชื่อมต่อเครือข่ายใหม่เอง</span></div></div>`;
     toast(`อัปเดตเฟิร์มแวร์เป็น ${after.fw} แล้ว`,"ok");
+    return {port,build,verified:true};
   }catch(e){
     const raw=e?.message||String(e),msg=e?.name==="NotFoundError"?"ไม่ได้เลือกพอร์ต":/Failed to open|already open|NetworkError/i.test(raw)?"เปิดพอร์ตไม่ได้ — ปิดโปรแกรมอื่นที่ใช้พอร์ตนี้อยู่ (Serial Monitor) แล้วลองใหม่"
       :step==="chip"&&!/[\u0E00-\u0E7F]/.test(raw)?"เข้าโหมดอัปเดตไม่ได้ ("+raw+") — กดปุ่ม PRG ค้างไว้ แล้วกด RST หนึ่งครั้ง จากนั้นกดเริ่มอัปเดตใหม่"
       :step==="write"&&!/[\u0E00-\u0E7F]/.test(raw)?"เขียนไม่สำเร็จ ("+raw+")":raw;
     set(step,"bad",msg);bar.hidden=true;
     if(step!=="usb"||port)await report(false,msg);
-    $("#fwres").innerHTML=`<div class="warn">${esc(msg)}${step==="write"?"<br>เครื่องยังเข้าโหมดอัปเดตได้ตามปกติ กด \"เริ่มอัปเดต\" อีกครั้งได้เลย":""}</div>`;
+    res.innerHTML=`<div class="warn">${esc(msg)}${step==="write"?"<br>เครื่องยังเข้าโหมดอัปเดตได้ตามปกติ กด \"เริ่มอัปเดต\" อีกครั้งได้เลย":""}</div>`;
+    return null;
   }finally{try{link&&await link.close()}catch{}try{transport&&await transport.disconnect()}catch{}go.disabled=false}
 }
 
 const loadInstall=guard(async()=>{
   if(role!=="admin"){$("#main").innerHTML='<div class="warn">เฉพาะผู้ดูแลระบบ</div>';return}
-  const [st,ds]=await Promise.all([api("/provision/status"),api("/devices")]);if(page!=="install")return;
+  const [st,ds,m]=await Promise.all([api("/provision/status"),api("/devices"),fwLatest(true)]);if(page!=="install")return;
   const next="SOS-"+String(1+Math.max(0,...ds.map(d=>+((d.label||"").match(/^SOS-(\d+)$/)||[0,0])[1]))).padStart(3,"0");
   const supported=SerialLink.supported();
   $("#main").innerHTML=`<div class="card"><h3>ติดตั้งอุปกรณ์ใหม่ผ่าน USB</h3>
    ${st.configured?"":'<div class="warn">ยังไม่ได้ตั้ง ChirpStack API key / Device profile ใน .env ของเซิร์ฟเวอร์ (CHIRPSTACK_API_KEY, CHIRPSTACK_PROFILE_ID) — ดู docs/INSTALL-4</div>'}
+   ${m?.available?"":'<div class="warn">ยังไม่มีไฟล์เฟิร์มแวร์บนเซิร์ฟเวอร์ ให้ดึงเฟิร์มแวร์ล่าสุดก่อน</div>'}
    ${supported?"":'<div class="warn">เบราว์เซอร์นี้ไม่รองรับ Web Serial — ใช้ Chrome หรือ Edge บนคอมพิวเตอร์ (ต้องเปิดผ่าน https)</div>'}
-   <ol><li>เสียบเครื่อง Heltec ด้วยสาย USB (สายข้อมูล) เข้าคอมพิวเตอร์เครื่องนี้ ซึ่งอัปโหลดเฟิร์มแวร์แล้ว</li><li>ตั้งป้ายชื่อ กด "เริ่มติดตั้ง" แล้วเลือกพอร์ตของเครื่องในหน้าต่างที่เด้งขึ้น</li><li>รอจนครบทุกขั้นตอน แล้วพิมพ์ป้าย QR ติดกล่อง</li></ol>
-   <div class="row">ป้ายชื่อเครื่อง <input id="plbl" value="${next}" maxlength="64"><button class="btn p" id="pgo" ${st.configured&&supported?"":"disabled"}>เริ่มติดตั้ง</button></div>
-   <div id="psteps"></div><div id="pres"></div></div>
+   <ol><li>เสียบบอร์ด Heltec ที่เคยลงเฟิร์มแวร์เต็มด้วย PlatformIO แล้ว โดยใช้สาย USB ข้อมูล</li><li>เลือกรุ่นที่พิมพ์บนแผ่นวงจรและตั้งป้ายชื่อ</li><li>กด "เริ่มติดตั้งทั้งหมด" ระบบจะลงเฟิร์มแวร์ล่าสุด ลงทะเบียน และเขียนคีย์ให้อัตโนมัติ</li></ol>
+   <div class="row">รุ่นบอร์ด <select id="pboard"><option value="" selected disabled>-- เลือกรุ่นบอร์ด --</option>${(m?.builds||[]).map(b=>`<option value="${esc(b.env)}">${esc(b.label)} · ${esc(b.version)}</option>`).join("")}</select>
+    ป้ายชื่อ <input id="plbl" value="${next}" maxlength="64"><button class="btn p" id="pgo" disabled>เริ่มติดตั้งทั้งหมด</button></div>
+   <p class="mut">V2.0 ใช้ปุ่ม GPIO23 · V2.1 ใช้ GPIO13 · V3 ใช้ GPIO4</p>
+   <div id="pfirmware"></div><div id="psteps"></div><div id="pres"></div></div>
    <div class="card" id="fwcard"></div>
    <p class="mut">คีย์ลับ (AppKey) สร้างที่เซิร์ฟเวอร์ ส่งให้หน้านี้ผ่าน HTTPS ครั้งเดียวเพื่อเขียนลงเครื่องผ่าน USB เท่านั้น ไม่เก็บในแดชบอร์ด ไม่แสดงบนจอ และไม่อยู่ใน audit log</p>`;
   fwCard($("#fwcard"),ds);
   if(!$("#pgo"))return;
+  const installReady=()=>{$("#pgo").disabled=!(st.configured&&supported&&m?.available&&$("#pboard").value&&$("#plbl").value.trim())};
+  $("#pboard").onchange=installReady;$("#plbl").oninput=installReady;
   $("#pgo").onclick=async()=>{
-    const label=$("#plbl").value.trim();if(!label){toast("ใส่ป้ายชื่อก่อน");return}
+    const label=$("#plbl").value.trim(),board=$("#pboard").value;if(!label||!board){toast("เลือกรุ่นบอร์ดและใส่ป้ายชื่อก่อน");return}
     $("#pgo").disabled=true;$("#pres").innerHTML="";
+    const flashed=await fwRun(m,ds,board,{box:"#pfirmware",go:"#pgo",result:"#pres"});
+    if(!flashed?.verified){installReady();return}$("#pgo").disabled=true;$("#pres").innerHTML="";
     const steps=[["usb","เชื่อมต่อ USB และตรวจเครื่อง"],["reg","ลงทะเบียนในระบบ (ChirpStack + แดชบอร์ด)"],["flash","เขียนคีย์ลงเครื่อง"],["verify","อ่านค่ากลับมายืนยัน"],["join","รอเครื่องเชื่อมต่อเครือข่าย (ข้ามได้ถ้ายังไม่มี gateway)"]];
     const mark=(k,cls,msg)=>{const e=document.getElementById("st-"+k);if(e)e.innerHTML=`<span class="${cls}">${cls==="ok"?"✔":cls==="bad"?"✘":"…"}</span> ${steps.find(x=>x[0]===k)[1]}${msg?` <span class="mut">${esc(msg)}</span>`:""}`};
     $("#psteps").innerHTML=steps.map(([k])=>`<div class="step" id="st-${k}"><span class="mut">○</span> ${steps.find(x=>x[0]===k)[1]}</div>`).join("");
     let reg=null,cur="usb";
     try{
-      link=new SerialLink();await link.open();mark("usb","wait");await new Promise(r=>setTimeout(r,1500));await link.ping();mark("usb","ok","ตอบ PONG");
+      link=new SerialLink();await link.open(flashed.port);mark("usb","wait");await new Promise(r=>setTimeout(r,1500));await link.ping();mark("usb","ok","ตอบ PONG");
       cur="reg";mark("reg","wait");reg=await api("/provision/start",{method:"POST",body:{label}});mark("reg","ok",reg.dev_eui);
       cur="flash";mark("flash","wait");link.flush();await link.send(`PROV ${reg.dev_eui} ${reg.app_key} ${reg.join_eui}`);let okLine=null;try{okLine=await link.expect("OK",6000)}catch(e){if(/^เครื่องตอบ/.test(e.message))throw e}reg.app_key=null;
       if(link.closed)throw new Error("ขาดการเชื่อมต่อ USB (ถอดสายหรือพอร์ตหาย)");
