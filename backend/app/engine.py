@@ -500,6 +500,33 @@ class Engine:
         db.commit(); self._pub(case, "case_update")
         return case
 
+    def forward(self, db: Session, case_id: int, actor: str, cg_id: int) -> tuple[Case, Caregiver]:
+        """Manually advance a new case to the next caregiver in its escalation chain."""
+        case = db.query(Case).filter(Case.id == case_id).with_for_update().first()
+        if case is None:
+            raise LookupError("case not found")
+        if case.state != "new":
+            raise ValueError("case is no longer waiting")
+        was_notified = db.query(Notification.id).filter(
+            Notification.case_id == case.id,
+            Notification.caregiver_id == cg_id,
+            Notification.channel == "line",
+            Notification.status.in_(("queued", "sent")),
+        ).first()
+        if not was_notified:
+            raise PermissionError("caregiver was not notified for this case")
+        chain = self._chain(db, case)
+        step = case.esc_step + 1
+        if step >= len(chain):
+            raise ValueError("no next caregiver")
+        nxt = chain[step]
+        case.esc_step = step
+        case.next_escalation_at = utcnow() + timedelta(seconds=settings_store.get(db, "escalation")["escalate_after_s"])
+        self._event(db, case, "forwarded", actor=actor, caregiver=nxt.full_name, step=step)
+        self._notify_step(db, case, step)
+        db.commit(); self._pub(case, "case_update")
+        return case, nxt
+
     # ---------- escalation ----------
     def _chain(self, db: Session, case: Case) -> list[Caregiver]:
         chain: list[Caregiver] = []

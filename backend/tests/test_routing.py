@@ -59,6 +59,37 @@ def test_no_central_means_behaviour_as_before_and_tests_never_reach_central(env_
     assert notif.sent == []
 
 
+def test_line_forward_advances_to_next_caregiver_then_accepts(env_, monkeypatch):
+    eng, downs, notif, client, ids = env_
+    patch_now(monkeypatch, NOON_TUE)
+    cid = _alert(eng)
+    from app.line import flex_for_case
+    with SessionLocal() as db:
+        alert_card = flex_for_case(db.get(Case, cid))
+    assert any(b["action"].get("data") == f"forward:{cid}"
+               for b in alert_card["contents"]["footer"]["contents"])
+    # A caregiver who has not received this case cannot advance its escalation chain.
+    _postback(client, "U2", f"forward:{cid}")
+    assert "ไม่ได้เป็นผู้รับแจ้งเตือน" in notif.replies[-1]
+    # The current recipient advances exactly one step; the next caregiver receives the normal alert card.
+    _postback(client, "U1", f"forward:{cid}")
+    assert "อสม.สอง" in notif.replies[-1]
+    assert notif.sent[-1] == (cid, "อสม.สอง", False)
+    with SessionLocal() as db:
+        c = db.get(Case, cid)
+        assert c.esc_step == 1
+        ev = db.query(CaseEvent).filter_by(case_id=cid, kind="forwarded").one()
+        assert ev.actor.endswith("อสม.หนึ่ง") and ev.detail["caregiver"] == "อสม.สอง"
+        assert db.query(AuditLog).filter_by(action="case_forward", actor=f"line:{ids['a']}").count() == 1
+    _postback(client, "U1", f"forward:{cid}")
+    assert "ไม่มีผู้ดูแลลำดับถัดไป" in notif.replies[-1]
+    # The next caregiver can accept normally and the device receives the accepted ACK.
+    _postback(client, "U2", f"accept:{cid}")
+    with SessionLocal() as db:
+        assert db.get(Case, cid).accepted_cg_id == ids["b"]
+    assert downs[-1][2] == bytes([0x16, 5, 1])
+
+
 def test_inactive_central_is_skipped(env_, monkeypatch):
     eng, downs, notif, client, ids = env_
     patch_now(monkeypatch, NOON_TUE); _flag(ids, c=True)

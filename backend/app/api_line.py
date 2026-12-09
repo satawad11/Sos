@@ -186,6 +186,32 @@ async def line_webhook(request: Request, db: Session = Depends(get_db), eng=Depe
                     card(case, head) if _may_close(case, cg) else reply(head)      # central staff can still close it from here
                 elif case:
                     reply("เคสนี้ปิดแล้ว")
+            elif data.startswith("forward:"):
+                cg = db.query(Caregiver).filter_by(line_user_id=uid, active=True).first() if uid else None
+                if not cg:
+                    reply("ไม่พบบัญชีของคุณในระบบ"); continue
+                try:
+                    action, raw_cid = data.split(":", 1)
+                    cid = int(raw_cid)
+                    if action != "forward" or cid < 1: raise ValueError
+                except (TypeError, ValueError):
+                    reply("ปุ่มส่งต่อไม่ถูกต้อง กรุณาเปิดข้อความแจ้งเหตุล่าสุดแล้วลองอีกครั้ง")
+                    continue
+                case = db.get(Case, cid)
+                if case is None:
+                    reply("ไม่พบเคสนี้ในระบบ"); continue
+                if case.state == "accepted":
+                    reply(f"เคสนี้ถูกรับโดย {case.accepted_by or 'ผู้อื่น'} แล้ว ไม่ต้องส่งต่อ"); continue
+                if case.state in ("closed", "cancelled"):
+                    reply(f"เคส #{cid} ปิดไปแล้ว"); continue
+                try:
+                    _, nxt = eng.forward(db, cid, f"{cg.role} {cg.full_name}", cg.id)
+                except PermissionError:
+                    reply("ส่งต่อเคสนี้ไม่ได้ เนื่องจากบัญชีของคุณไม่ได้เป็นผู้รับแจ้งเตือนของเคสนี้"); continue
+                except ValueError:
+                    reply("ไม่มีผู้ดูแลลำดับถัดไปแล้ว กรุณากดรับเรื่องหรือติดต่อเจ้าหน้าที่ส่วนกลาง"); continue
+                audit(db, f"line:{cg.id}", "case_forward", str(cid), to=nxt.id); db.commit()
+                reply(f"ส่งต่อเคส #{cid} ให้ {nxt.full_name} แล้ว")
             elif data.startswith("close:"):
                 cg = db.query(Caregiver).filter_by(line_user_id=uid, active=True).first() if uid else None
                 if not cg:

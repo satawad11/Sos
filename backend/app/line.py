@@ -35,7 +35,10 @@ def flex_for_case(case: Case, reminder: bool = False, detail: str = "full") -> d
     contents = {"type": "bubble", "body": {"type": "box", "layout": "vertical", "spacing": "sm", "contents": body},
                 "footer": {"type": "box", "layout": "vertical", "spacing": "sm", "contents": [
                     {"type": "button", "style": "primary", "color": "#2E7D32",
-                     "action": {"type": "postback", "label": "รับเรื่อง", "data": f"accept:{case.id}"}}]}}
+                     "action": {"type": "postback", "label": "รับเรื่อง", "data": f"accept:{case.id}"}},
+                    {"type": "button", "style": "secondary",
+                     "action": {"type": "postback", "label": "ส่งต่อผู้ดูแลคนถัดไป", "data": f"forward:{case.id}",
+                                "displayText": f"ส่งต่อเคส #{case.id} ให้ผู้ดูแลคนถัดไป"}}]}}
     if minimal:
         pass
     elif p and p.phone:
