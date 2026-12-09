@@ -1,0 +1,50 @@
+{
+ "commit": "5e004ad131f4",
+ "built_at": "2026-12-09T08:07:45+00:00",
+ "builds": [
+  {
+   "env": "heltec_v2",
+   "chip": "ESP32",
+   "label": "Heltec V2.1 (ESP32 + SX1276)",
+   "version": "0.11",
+   "file": "heltec_v2.bin",
+   "offset": 65536,
+   "size": 368816,
+   "sha256": "c842432fc13068165f73dc19fa8ada311a93f9b3b60f808f3202628bfeca26a0",
+   "md5": "987f128a51193ea4c5248683efc0e4fd"
+  },
+  {
+   "env": "heltec_v2_0",
+   "chip": "ESP32",
+   "label": "Heltec V2.0 (ESP32 + SX1276)",
+   "version": "0.11",
+   "file": "heltec_v2_0.bin",
+   "offset": 65536,
+   "size": 368816,
+   "sha256": "1248ff3a6d1538ff508894fa641b8185eb219e04d2e54159f71d5e33c8b3992f",
+   "md5": "65549f5c986a3837b5cf288e9362d62b"
+  },
+  {
+   "env": "heltec_v3",
+   "chip": "ESP32-S3",
+   "label": "Heltec V3 (ESP32-S3 + SX1262)",
+   "version": "0.11",
+   "file": "heltec_v3.bin",
+   "offset": 65536,
+   "size": 368240,
+   "sha256": "afe930af0635c259ba400542031aac310593b4fe597abdb3b3b2a88d2d1f23b3",
+   "md5": "ef44dc9163de566424a5e8a52d42c980"
+  },
+  {
+   "env": "heltec_v3_gps",
+   "chip": "ESP32-S3",
+   "label": "Heltec V3 + GPS",
+   "version": "0.11",
+   "file": "heltec_v3_gps.bin",
+   "offset": 65536,
+   "size": 376224,
+   "sha256": "30e395c11b8e2133b91b33ea0177118909da38ae45df327c463744013dcaea0d",
+   "md5": "ed635fb89986aef0bd220aba182b6780"
+  }
+ ]
+}
