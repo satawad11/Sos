@@ -35,7 +35,7 @@ ask ANTENNA_GAIN "Antenna gain dBi (kit antenna ~2)" "2"
 # ---------- packages ----------
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q curl ca-certificates openssl jq chrony ufw fail2ban unattended-upgrades mosquitto-clients
+apt-get install -y -q curl ca-certificates openssl jq chrony ufw fail2ban unattended-upgrades mosquitto-clients gpsd gpsd-clients
 
 # ---------- SPI + I2C ----------
 CFG=/boot/firmware/config.txt; [ -f "$CFG" ] || CFG=/boot/config.txt
@@ -51,6 +51,23 @@ modprobe i2c-dev 2>/dev/null || true
 # also when the lines are there but this boot has not loaded them yet (e.g. an earlier run stopped before rebooting)
 [ -e /dev/spidev0.0 ] || NEED_REBOOT=1
 [ -e /dev/i2c-1 ] || NEED_REBOOT=1
+
+# GPS: the WM1302 Pi HAT exposes its built-in u-blox receiver on the Pi UART.
+# Keep the UART free from the Linux login console, enable it, and let gpsd read
+# /dev/serial0.  raspi-config is included in Raspberry Pi OS Lite.
+if command -v raspi-config >/dev/null 2>&1; then
+  raspi-config nonint do_serial_cons 1
+  raspi-config nonint do_serial_hw 0
+else
+  grep -qE '^enable_uart=1$' "$CFG" || echo 'enable_uart=1' >> "$CFG"
+fi
+cat > /etc/default/gpsd <<'EOF'
+START_DAEMON="true"
+USBAUTO="false"
+DEVICES="/dev/serial0"
+GPSD_OPTIONS="-n"
+EOF
+[ -e /dev/serial0 ] || NEED_REBOOT=1
 # do not let the Pi's own watchdog/serial console steal anything we need; enable hardware watchdog via systemd
 mkdir -p /etc/systemd/system.conf.d
 printf '[Manager]\nRuntimeWatchdogSec=15\nRebootWatchdogSec=2min\n' > /etc/systemd/system.conf.d/10-watchdog.conf
@@ -125,7 +142,7 @@ install -m755 "$HERE/bin/sos-gateway-health" /usr/local/bin/sos-gateway-health
 install -m755 "$HERE/bin/sos-gateway-report" /usr/local/bin/sos-gateway-report
 install -m755 "$HERE/bin/sos-gateway-agent" /usr/local/bin/sos-gateway-agent
 systemctl daemon-reload
-systemctl enable chirpstack-concentratord chirpstack-mqtt-forwarder sos-gateway-health.timer sos-gateway-report.timer >/dev/null
+systemctl enable chirpstack-concentratord chirpstack-mqtt-forwarder gpsd.socket sos-gateway-health.timer sos-gateway-report.timer >/dev/null
 
 # ---------- basic hardening ----------
 ufw --force reset >/dev/null; ufw default deny incoming >/dev/null; ufw default allow outgoing >/dev/null
@@ -136,10 +153,11 @@ if ! ls /home/*/.ssh/authorized_keys >/dev/null 2>&1; then
 fi
 
 if [ "${NEED_REBOOT:-0}" = 1 ]; then
-  echo; echo "SPI was just enabled — reboot now:  sudo reboot   (services start automatically afterwards)"
+  echo; echo "SPI/I2C/UART was just enabled — reboot now:  sudo reboot   (services start automatically afterwards)"
   exit "${REBOOT_EXIT_CODE:-0}"     # the Windows one-click installer sets 10 so it knows to reboot and re-run
 fi
 systemctl restart chirpstack-concentratord; sleep 5; systemctl restart chirpstack-mqtt-forwarder; sleep 5
+systemctl enable --now gpsd.socket >/dev/null 2>&1 || true
 systemctl restart sos-gateway-report.timer
 if grep -q '^AGENT_KEY=' /etc/sos-gateway.env; then systemctl enable --now sos-gateway-agent >/dev/null && systemctl restart sos-gateway-agent; echo "Remote-action agent: enabled"
 else echo "Remote-action agent: not enabled (no AGENT_KEY). Later: add AGENT_KEY=... to /etc/sos-gateway.env, then: systemctl enable --now sos-gateway-agent"; fi
