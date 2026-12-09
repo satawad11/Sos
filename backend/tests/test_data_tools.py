@@ -19,7 +19,7 @@ def _h(client, user="admin"):
 
 def test_healthz_reports_real_state(env_, monkeypatch):
     eng, downs, notifier, client, ids = env_
-    r = client.get("/healthz"); assert r.status_code == 200 and r.json() == {"ok": True, "db": True, "loop": True, "mqtt": True, "line_queue": True}
+    r = client.get("/healthz"); assert r.status_code == 200 and r.json() == {"ok": True, "db": True, "loop": True, "mqtt": True, "line_queue": True, "line_api": True}
     eng.mqtt_ok = lambda: False
     assert client.get("/healthz").status_code == 200                       # MQTT blip: still up for the updater / Docker
     monkeypatch.setitem(health.state, "mqtt_down_since", health.time.time() - 500)
@@ -29,7 +29,7 @@ def test_healthz_reports_real_state(env_, monkeypatch):
     assert client.get("/healthz").status_code == 503                       # escalation loop stopped = nobody would be escalated to
     monkeypatch.setitem(health.state, "loop", False)
     def boom(): raise RuntimeError("db down")
-    monkeypatch.setattr(health, "snapshot", lambda *a, **k: {"ok": False, "db": False, "loop": True, "mqtt": True, "line_queue": True, "all_ok": False})
+    monkeypatch.setattr(health, "snapshot", lambda *a, **k: {"ok": False, "db": False, "loop": True, "mqtt": True, "line_queue": True, "line_api": True, "all_ok": False})
     assert client.get("/healthz").status_code == 503
 
 
@@ -52,6 +52,15 @@ def test_system_health_and_backup_status(env_, tmp_path, monkeypatch):
     assert client.put("/api/settings/monitoring", headers=h, json={"heartbeat_url": "http://x", "interval_min": 5, "backup_max_age_h": 36}).status_code == 422
     ok = client.put("/api/settings/monitoring", headers=h, json={"heartbeat_url": "https://hc-ping.com/abc", "interval_min": 5, "backup_max_age_h": 48})
     assert ok.status_code == 200 and client.get("/api/system/health", headers=h).json()["heartbeat"]["configured"] is True
+
+
+def test_line_api_failure_makes_strict_health_fail(env_):
+    eng, *_ = env_
+    class BadLine:
+        def stats(self, db):
+            return {"alive": True, "pending": 0, "oldest_s": 0, "api_ok": False}
+    snap = health.snapshot(SessionLocal, eng, BadLine())
+    assert snap["line_queue"] is True and snap["line_api"] is False and snap["all_ok"] is False
 
 
 def test_telemetry_history_trend_and_export(env_):

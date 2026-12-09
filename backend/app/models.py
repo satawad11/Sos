@@ -192,6 +192,13 @@ class BindCode(Base):
     used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class LineWebhookEvent(Base):
+    """Persistent LINE event id: retries/redeliveries must not run an action twice."""
+    __tablename__ = "sos_line_webhook_events"
+    event_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    received_at: Mapped[datetime] = _dt(default=utcnow, index=True)
+
+
 class Notification(Base):
     __tablename__ = "sos_notifications"
     id: Mapped[int] = mapped_column(primary_key=True)

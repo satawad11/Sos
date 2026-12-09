@@ -31,10 +31,11 @@ def snapshot(session_factory, engine=None, notify=None) -> dict:
     elif not state["mqtt_down_since"]: state["mqtt_down_since"] = now
     loop = (not state["loop"]) or now - state["tick_at"] < TICK_STALE_S       # not started (tests/CLI) counts as fine
     line = q is None or (q["alive"] or not state["loop"]) and q["oldest_s"] < 300
+    line_api = q is None or q.get("api_ok") is not False
     core = db_ok and loop
-    return {"ok": core, "db": db_ok, "loop": loop, "mqtt": mqtt, "line_queue": line,
+    return {"ok": core, "db": db_ok, "loop": loop, "mqtt": mqtt, "line_queue": line, "line_api": line_api,
             "mqtt_down_s": round(now - state["mqtt_down_since"]) if state["mqtt_down_since"] else 0,
-            "all_ok": core and line and (mqtt or now - state["mqtt_down_since"] < 120),
+            "all_ok": core and line and line_api and (mqtt or now - state["mqtt_down_since"] < 120),
             "uptime_s": round(now - state["started"]), "queue": q}
 
 
@@ -54,7 +55,7 @@ def heartbeat_loop(session_factory, get_engine, get_notify, stop: threading.Even
             state["hb_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             if not snap["all_ok"]:
                 # say nothing: the monitoring service raises the alarm when the pings stop
-                state["hb_ok"], state["hb_detail"] = False, "ไม่ได้ส่ง เพราะระบบไม่ปกติ: " + ", ".join(k for k in ("db", "loop", "mqtt", "line_queue") if not snap[k])
+                state["hb_ok"], state["hb_detail"] = False, "ไม่ได้ส่ง เพราะระบบไม่ปกติ: " + ", ".join(k for k in ("db", "loop", "mqtt", "line_queue", "line_api") if not snap[k])
                 continue
             r = httpx.get(url, timeout=10, follow_redirects=True)
             state["hb_ok"], state["hb_detail"] = r.status_code < 400, f"HTTP {r.status_code}"

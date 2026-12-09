@@ -7,18 +7,21 @@ Now the engine's notifier is a QueuedNotifier (same interface as LineNotifier): 
 once. NotifyWorker sends the rows from its own threads, retries with a short back-off, and when a case alert cannot be
 delivered at all it escalates the case immediately instead of waiting out the escalation timer."""
 from __future__ import annotations
-import logging, re, threading
+import logging, re, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from .gateways import _aware
-from .models import Caregiver, Case, CaseEvent, Notification, Outbox, utcnow
+from .models import Caregiver, Case, CaseEvent, LineWebhookEvent, Notification, Outbox, utcnow
 
 log = logging.getLogger("sos.outbox")
 QUEUED = "queued"
 BACKOFF_S = (5, 15, 30, 60)            # wait after the 1st..4th failed attempt; the 5th failure is final (~2 min in all)
 MAX_AGE = timedelta(minutes=30)        # a message older than this is not worth delivering late
 KEEP_DONE = timedelta(days=7)
+KEEP_WEBHOOK_EVENTS = timedelta(days=30)
+LINE_PROBE_S = 300
 _PERMANENT = re.compile(r"^HTTP 4(?!29)\d\d")      # 400/401/403...: asking again will not help (429 = rate limit, retry)
 
 
@@ -60,6 +63,10 @@ class NotifyWorker:
         self.last_ok_at: datetime | None = None
         self.last_error: str = ""
         self.last_error_at: datetime | None = None
+        self.line_api_ok: bool | None = None
+        self.line_api_detail: str = "ยังไม่ได้ตรวจ"
+        self.line_api_checked_at: datetime | None = None
+        self._last_probe = 0.0
 
     # ---- lifecycle ----
     def wake(self):
@@ -76,11 +83,26 @@ class NotifyWorker:
 
     def _loop(self):
         while not self._stop.is_set():
+            self._probe_line()
             self._wake.wait(1.0); self._wake.clear()       # the row may not be committed yet when wake() fires: poll as well
             try:
                 self.run_once()
             except Exception:
                 log.exception("outbox run failed")
+
+    def _probe_line(self):
+        now_mono = time.monotonic()
+        if now_mono - self._last_probe < LINE_PROBE_S:
+            return
+        self._last_probe = now_mono
+        fn = getattr(self.notifier, "check_health", None)
+        if fn is None:
+            return
+        try:
+            self.line_api_ok, self.line_api_detail = fn()
+        except Exception as e:
+            self.line_api_ok, self.line_api_detail = False, f"{e.__class__.__name__}: {e}"[:160]
+        self.line_api_checked_at = utcnow()
 
     # ---- work ----
     def run_once(self, now: datetime | None = None, parallel: bool = True) -> int:
@@ -182,13 +204,19 @@ class NotifyWorker:
         rows = db.query(Outbox.created_at).filter(Outbox.status == "pending").all()
         oldest = min((_aware(c) for (c,) in rows), default=None)
         day = now - timedelta(hours=24)
+        webhook_received_at = db.query(func.max(LineWebhookEvent.received_at)).scalar()
         return {"alive": self.alive(), "pending": len(rows), "oldest_s": round((now - oldest).total_seconds()) if oldest else 0,
                 "failed_24h": db.query(Outbox).filter(Outbox.status == "failed", Outbox.done_at >= day).count(),
                 "sent_24h": db.query(Outbox).filter(Outbox.status == "sent", Outbox.done_at >= day).count(),
                 "last_ok_at": self.last_ok_at.isoformat() if self.last_ok_at else None,
-                "last_error": self.last_error, "last_error_at": self.last_error_at.isoformat() if self.last_error_at else None}
+                "last_error": self.last_error, "last_error_at": self.last_error_at.isoformat() if self.last_error_at else None,
+                "api_ok": self.line_api_ok, "api_detail": self.line_api_detail,
+                "api_checked_at": self.line_api_checked_at.isoformat() if self.line_api_checked_at else None,
+                "webhook_at": webhook_received_at.isoformat() if webhook_received_at else None}
 
     @staticmethod
     def purge(db: Session, now: datetime | None = None) -> int:
         now = now or utcnow()
-        return db.query(Outbox).filter(Outbox.status != "pending", Outbox.done_at < now - KEEP_DONE).delete(synchronize_session=False)
+        n = db.query(Outbox).filter(Outbox.status != "pending", Outbox.done_at < now - KEEP_DONE).delete(synchronize_session=False)
+        db.query(LineWebhookEvent).filter(LineWebhookEvent.received_at < now - KEEP_WEBHOOK_EVENTS).delete(synchronize_session=False)
+        return n

@@ -154,7 +154,7 @@ def create_app(with_lifespan: bool = True) -> FastAPI:
         ?strict=1 also fails when MQTT has been disconnected for 2 minutes or the LINE queue is stuck (for an uptime monitor)."""
         from fastapi.responses import JSONResponse
         s = health.snapshot(SessionLocal, api._engine.get("engine"), api._engine.get("notify"))
-        body = {k: s[k] for k in ("ok", "db", "loop", "mqtt", "line_queue")}
+        body = {k: s[k] for k in ("ok", "db", "loop", "mqtt", "line_queue", "line_api")}
         good = s["all_ok"] if strict else s["ok"]
         return JSONResponse(body, status_code=200 if good else 503)
 

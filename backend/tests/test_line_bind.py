@@ -50,6 +50,16 @@ def test_bind_code_without_line_token_still_works(env_):
     assert len(r["code"]) == 8 and r["oa"] is None
 
 
+def test_webhook_event_id_is_processed_once(env_):
+    eng, downs, notif, client, ids = env_
+    ev = {"webhookEventId": "evt-redelivered-1", "type": "follow", "replyToken": "r",
+          "source": {"userId": "Unew"}, "deliveryContext": {"isRedelivery": False}}
+    assert hook(client, ev).status_code == 200
+    ev["deliveryContext"]["isRedelivery"] = True
+    assert hook(client, ev).status_code == 200
+    assert sum("รหัสผูกบัญชี" in r for r in notif.replies) == 1
+
+
 def test_line_notifier_bot_info_and_friendship():
     import httpx
     from app.line import LineNotifier
@@ -64,7 +74,8 @@ def test_line_notifier_bot_info_and_friendship():
         return httpx.Response(500)
     LineNotifier._info = (0.0, None)
     n = LineNotifier("tok", httpx.Client(transport=httpx.MockTransport(handler)))
+    assert n.check_health() == (True, "OA")
     assert n.bot_info() == {"basicId": "@999zzz", "displayName": "OA", "pictureUrl": None}
-    n.bot_info(); assert calls.count("/v2/bot/info") == 1                       # cached
+    n.bot_info(); assert calls.count("/v2/bot/info") == 2                       # health probe + one cached bot_info lookup
     assert (n.is_friend("Ufriend"), n.is_friend("Ublocked"), n.is_friend("Uerr")) == (True, False, None)
     LineNotifier._info = (0.0, None)

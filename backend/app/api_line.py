@@ -11,10 +11,11 @@ from .config import env
 from .db import get_db
 from .engine import aware
 from .line import CLOSE_LABEL, close_card
-from .models import BindCode, Caregiver, Case, CaseEvent, utcnow
+from .models import BindCode, Caregiver, Case, CaseEvent, LineWebhookEvent, utcnow
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from .api import BIND_ALPHABET, get_engine
 
 router = APIRouter(prefix="/api")
@@ -86,6 +87,21 @@ NOTE_WINDOW = timedelta(minutes=10)
 _note_wait: dict[str, tuple[int, datetime]] = {}     # LINE user id -> (case just closed from LINE, until when a text counts as its note)
 
 
+def _claim_event(db: Session, event_id: str) -> bool:
+    """Persistently claim one LINE event. False means LINE already delivered it before."""
+    event_id = str(event_id or "").strip()
+    if not event_id:
+        return True                         # old/test payloads without an id remain supported
+    if len(event_id) > 128:
+        return False
+    try:
+        db.add(LineWebhookEvent(event_id=event_id)); db.commit()
+        return True
+    except IntegrityError:
+        db.rollback()
+        return False
+
+
 def _may_close(case: Case, cg: Caregiver) -> bool:
     """From LINE a case is closed by whoever accepted it, or by central staff (who may also close one nobody accepted)."""
     return bool(cg.is_central) or (case.state == "accepted" and case.accepted_cg_id == cg.id)
@@ -99,6 +115,8 @@ async def line_webhook(request: Request, db: Session = Depends(get_db), eng=Depe
         raise HTTPException(401, "bad signature")
     notifier = eng.notifier
     for ev in (await request.json()).get("events", []):
+        if not _claim_event(db, ev.get("webhookEventId", "")):
+            continue
         uid = (ev.get("source") or {}).get("userId", "")
         tok = ev.get("replyToken", "")
         reply = (lambda t: notifier.reply_text(tok, t)) if notifier and tok else (lambda t: None)

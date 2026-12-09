@@ -160,6 +160,7 @@ def test_cancel_and_test_and_unknown(env_, monkeypatch):
         assert eng.handle_uplink(db, "deadbeefdeadbeef", up(codec.T_ALERT)) == "unknown_device"
         assert eng.handle_uplink(db, EUI, b"\x00") == "bad_payload"
     assert len(notif.sent) == 1          # test case never notifies
+    assert ("อสม.หนึ่ง", "ℹ️ ผู้ป่วยยกเลิกเคส #1 จากอุปกรณ์แล้ว\nไม่ต้องเดินทางไปช่วยเหลือสำหรับเคสนี้") in notif.system
 
 
 def test_inactive_device_does_not_alert(env_, monkeypatch):

@@ -86,6 +86,22 @@ class LineNotifier:
             return False, f"network: {e}"
         return (r.status_code == 200), f"HTTP {r.status_code}" + ("" if r.status_code == 200 else f" {r.text[:120]}")
 
+    def check_health(self) -> tuple[bool, str]:
+        """Validate the current token against LINE; used by the background health probe."""
+        if not self.token:
+            return False, "LINE token not configured"
+        try:
+            r = self.http.get("https://api.line.me/v2/bot/info", headers={"Authorization": f"Bearer {self.token}"})
+        except httpx.HTTPError as e:
+            return False, f"network: {e.__class__.__name__}"
+        if r.status_code != 200:
+            return False, f"HTTP {r.status_code}"
+        try:
+            name = str(r.json().get("displayName") or "LINE bot")
+        except ValueError:
+            name = "LINE bot"
+        return True, name[:80]
+
     def notify_case(self, db: Session, case: Case, cg: Caregiver, reminder: bool) -> tuple[bool, str]:
         if not cg.line_user_id:
             return False, "no line_user_id"

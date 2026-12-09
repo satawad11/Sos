@@ -276,6 +276,8 @@ class Engine:
             self._drop_msg(db, case)
             self._fresh_queue(case)
             self._event(db, case, "cancelled_by_device")
+            told = self._notify_cancelled(db, case)
+            self._event(db, case, "cancel_status_notified", recipients=told)
             db.commit(); self._pub(case, "case_update")
             return "cancelled"
         return "ignored"
@@ -435,6 +437,29 @@ class Engine:
                 sent += int(bool(ok))
             except Exception:
                 log.exception("closed-status LINE notification failed for case %s caregiver %s", case.id, cid)
+        return sent
+
+    def _notify_cancelled(self, db: Session, case: Case) -> int:
+        """Tell everyone who received the alarm that the patient cancelled it on the device."""
+        fn = getattr(self.notifier, "notify_system", None)
+        if fn is None:
+            return 0
+        ids = {cid for (cid,) in db.query(Notification.caregiver_id).filter(
+            Notification.case_id == case.id,
+            Notification.channel == "line",
+            Notification.status.in_(("queued", "sent")),
+        ).all() if cid is not None}
+        text = f"ℹ️ ผู้ป่วยยกเลิกเคส #{case.id} จากอุปกรณ์แล้ว\nไม่ต้องเดินทางไปช่วยเหลือสำหรับเคสนี้"
+        sent = 0
+        for cid in ids:
+            cg = db.get(Caregiver, cid)
+            if not cg or not cg.active or not cg.line_user_id:
+                continue
+            try:
+                ok, _ = fn(db, cg, text)
+                sent += int(bool(ok))
+            except Exception:
+                log.exception("cancel-status LINE notification failed for case %s caregiver %s", case.id, cid)
         return sent
 
     # ---------- human actions ----------
