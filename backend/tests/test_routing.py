@@ -130,7 +130,7 @@ def test_routing_switches_are_admin_only_and_show_in_the_list(env_):
 # ---------- closing from LINE ----------
 def test_acceptor_closes_from_line_and_adds_a_note(env_, monkeypatch):
     eng, downs, notif, client, ids = env_
-    patch_now(monkeypatch, NOON_TUE)
+    patch_now(monkeypatch, NOON_TUE); _flag(ids, c=True)
     cid = _alert(eng)
     _postback(client, "U1", f"accept:{cid}")
     assert notif.cards[-1]["contents"]["footer"]["contents"][0]["action"]["data"] == f"close:{cid}:resolved"
@@ -139,6 +139,8 @@ def test_acceptor_closes_from_line_and_adds_a_note(env_, monkeypatch):
     n_down = len(downs)
     _postback(client, "U1", f"close:{cid}:resolved")
     assert "ปิดเคส" in notif.replies[-1] and "ช่วยเหลือแล้ว" in notif.replies[-1]
+    assert any(name == "ผอ.รพ.สต." and f"ปิดเคส #{cid}" in text for name, text in notif.system)
+    assert not any(name == "อสม.หนึ่ง" and f"ปิดเคส #{cid}" in text for name, text in notif.system)
     assert len(downs) > n_down                                              # the device is told as well (ACK with the result)
     _text(client, "U1", "ผู้ป่วยหกล้ม ทำแผลแล้ว")
     assert "บันทึกในเคส" in notif.replies[-1]

@@ -217,6 +217,7 @@ def test_api_case_flow(env_, monkeypatch):
     assert notif.system == [("อสม.หนึ่ง", "✅ เคส #1 มีผู้รับเรื่องแล้วโดย admin\nหากเปิดข้อความแจ้งเหตุเดิมอยู่ ไม่ต้องกดรับเรื่องซ้ำ")]
     r = client.post("/api/cases/1/close", json={"reason": "resolved", "note": "ok"}, headers=h)
     assert r.json()["state"] == "closed"
+    assert notif.system[-1] == ("อสม.หนึ่ง", "✅ ปิดเคส #1 แล้วโดย admin\nผลการดำเนินการ: ช่วยเหลือเรียบร้อยแล้ว")
     assert client.get("/api/stats", headers=h).json()["cases_30d"] == 1
     acts = [a["action"] for a in client.get("/api/audit", headers=h).json()]
     assert "case_accept" in acts and "case_close" in acts

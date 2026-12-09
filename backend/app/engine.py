@@ -409,6 +409,34 @@ class Engine:
                 log.exception("accepted-status LINE notification failed for case %s caregiver %s", case.id, cid)
         return sent
 
+    def _notify_closed(self, db: Session, case: Case, actor: str, closed_cg_id: int | None) -> int:
+        """Tell the original LINE recipients that an open case has been closed.
+
+        The closer is skipped only when closing from LINE because that webhook sends a direct
+        confirmation reply.  Dashboard closes have no such reply, so every recipient is told.
+        """
+        fn = getattr(self.notifier, "notify_system", None)
+        if fn is None:
+            return 0
+        ids = {cid for (cid,) in db.query(Notification.caregiver_id).filter(
+            Notification.case_id == case.id,
+            Notification.channel == "line",
+            Notification.status.in_(("queued", "sent")),
+        ).all() if cid is not None and cid != closed_cg_id}
+        label = "ช่วยเหลือเรียบร้อยแล้ว" if case.close_reason == "resolved" else "แจ้งผิดพลาด / กดโดยไม่ตั้งใจ"
+        text = f"✅ ปิดเคส #{case.id} แล้วโดย {actor}\nผลการดำเนินการ: {label}"
+        sent = 0
+        for cid in ids:
+            cg = db.get(Caregiver, cid)
+            if not cg or not cg.active or not cg.line_user_id:
+                continue
+            try:
+                ok, _ = fn(db, cg, text)
+                sent += int(bool(ok))
+            except Exception:
+                log.exception("closed-status LINE notification failed for case %s caregiver %s", case.id, cid)
+        return sent
+
     # ---------- human actions ----------
     def accept(self, db: Session, case_id: int, actor: str, cg_id: int | None = None) -> Case:
         case = db.get(Case, case_id)
@@ -428,7 +456,8 @@ class Engine:
         db.commit(); self._pub(case, "case_update")
         return case
 
-    def close(self, db: Session, case_id: int, actor: str, reason: str = "resolved", note: str = "") -> Case:
+    def close(self, db: Session, case_id: int, actor: str, reason: str = "resolved", note: str = "",
+              cg_id: int | None = None) -> Case:
         if reason not in ("resolved", "false_alarm"): raise ValueError("bad reason")
         case = db.get(Case, case_id)
         if case is None: raise LookupError("case not found")
@@ -441,6 +470,8 @@ class Engine:
         self._event(db, case, "closed", actor=actor, reason=reason, note=note, skipped_accept=was_new)
         self._fresh_queue(case)
         self._send_ack(db, case, case.device, self._result_for(case))
+        told = self._notify_closed(db, case, actor, cg_id)
+        self._event(db, case, "close_status_notified", actor=actor, recipients=told)
         db.commit(); self._pub(case, "case_update")
         return case
 

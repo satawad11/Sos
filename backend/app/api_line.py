@@ -184,7 +184,7 @@ async def line_webhook(request: Request, db: Session = Depends(get_db), eng=Depe
                 if not _may_close(case, cg):
                     reply("ปิดเคสนี้ไม่ได้: ต้องเป็นผู้ที่กดรับเรื่อง หรือเจ้าหน้าที่ส่วนกลาง — ถ้ายังไม่มีใครรับเรื่อง กด \"รับเรื่อง\" ก่อน")
                     continue
-                eng.close(db, cid, f"{cg.role} {cg.full_name}", reason)
+                eng.close(db, cid, f"{cg.role} {cg.full_name}", reason, cg_id=cg.id)
                 audit(db, f"line:{cg.id}", "case_close", str(cid), reason=reason); db.commit()
                 _note_wait[uid] = (cid, utcnow() + NOTE_WINDOW)
                 reply(f"ปิดเคส #{cid} แล้ว ({CLOSE_LABEL[reason]}) ขอบคุณครับ\n"
