@@ -214,6 +214,7 @@ def test_api_case_flow(env_, monkeypatch):
     assert len(cs) == 1 and cs[0]["patient"]["full_name"].startswith("นาง")
     r = client.post("/api/cases/1/accept", headers=h)
     assert r.json()["state"] == "accepted"
+    assert notif.system == [("อสม.หนึ่ง", "✅ เคส #1 มีผู้รับเรื่องแล้วโดย admin\nหากเปิดข้อความแจ้งเหตุเดิมอยู่ ไม่ต้องกดรับเรื่องซ้ำ")]
     r = client.post("/api/cases/1/close", json={"reason": "resolved", "note": "ok"}, headers=h)
     assert r.json()["state"] == "closed"
     assert client.get("/api/stats", headers=h).json()["cases_30d"] == 1
@@ -283,6 +284,23 @@ def test_line_bind_and_accept(env_, monkeypatch):
     assert downs[-1][2] == bytes([0x16, 5, 1])
     with SessionLocal() as db:
         assert db.query(Case).one().accepted_by.endswith("อสม.หนึ่ง")
+
+
+def test_line_accept_button_handles_stale_and_malformed_postbacks(env_, monkeypatch):
+    eng, downs, notif, client, ids = env_
+    patch_now(monkeypatch, NOON_TUE)
+    with SessionLocal() as db:
+        eng.handle_uplink(db, EUI, up(codec.T_ALERT))
+    # Acceptance in the dashboard proactively tells every LINE recipient that received the case.
+    assert client.post("/api/cases/1/accept", headers=login(client)).status_code == 200
+    assert notif.system and "มีผู้รับเรื่องแล้วโดย admin" in notif.system[-1][1]
+    # Pressing the old Flex-card button still gets a useful status reply instead of failing silently.
+    r = post_line(client, {"events": [{"type": "postback", "replyToken": "r", "source": {"userId": "U1"},
+                                       "postback": {"data": "accept:1"}}]})
+    assert r.status_code == 200 and "ถูกรับโดย admin แล้ว" in notif.replies[-1]
+    r = post_line(client, {"events": [{"type": "postback", "replyToken": "r", "source": {"userId": "U1"},
+                                       "postback": {"data": "accept:not-a-number"}}]})
+    assert r.status_code == 200 and "ปุ่มรับเรื่องไม่ถูกต้อง" in notif.replies[-1]
 
 
 def test_line_empty_secret_rejected(monkeypatch):

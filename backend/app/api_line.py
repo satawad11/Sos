@@ -151,7 +151,13 @@ async def line_webhook(request: Request, db: Session = Depends(get_db), eng=Depe
                 cg = db.query(Caregiver).filter_by(line_user_id=uid, active=True).first() if uid else None
                 if not cg:
                     reply("ไม่พบบัญชีของคุณในระบบ"); continue
-                cid = int(data.split(":")[1])
+                try:
+                    action, raw_cid = data.split(":", 1)
+                    cid = int(raw_cid)
+                    if action != "accept" or cid < 1: raise ValueError
+                except (TypeError, ValueError):
+                    reply("ปุ่มรับเรื่องไม่ถูกต้อง กรุณาเปิดข้อความแจ้งเหตุล่าสุดแล้วลองอีกครั้ง")
+                    continue
                 case = db.get(Case, cid)
                 if case and case.state == "new":
                     eng.accept(db, cid, f"{cg.role} {cg.full_name}", cg_id=cg.id)

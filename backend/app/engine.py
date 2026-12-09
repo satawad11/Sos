@@ -381,6 +381,34 @@ class Engine:
         self.downlink(dev.dev_eui, codec.FPORT_CONFIG,
                       codec.encode_config(dev.config_ver, d["heartbeat_min"], d["poll_s"], d["buzzer"], d["hold_ms"]))
 
+    def _notify_accepted(self, db: Session, case: Case, actor: str, accepted_cg_id: int | None) -> int:
+        """Tell LINE recipients that the case was accepted outside their copy of the Flex card.
+
+        LINE push cards cannot be edited after delivery, so without this follow-up every other
+        recipient still sees a live-looking "accept" button.  The person accepting from LINE is
+        skipped because the webhook replies to them with the close-case card immediately.
+        """
+        fn = getattr(self.notifier, "notify_system", None)
+        if fn is None:
+            return 0
+        ids = {cid for (cid,) in db.query(Notification.caregiver_id).filter(
+            Notification.case_id == case.id,
+            Notification.channel == "line",
+            Notification.status.in_(("queued", "sent")),
+        ).all() if cid is not None and cid != accepted_cg_id}
+        text = f"✅ เคส #{case.id} มีผู้รับเรื่องแล้วโดย {actor}\nหากเปิดข้อความแจ้งเหตุเดิมอยู่ ไม่ต้องกดรับเรื่องซ้ำ"
+        sent = 0
+        for cid in ids:
+            cg = db.get(Caregiver, cid)
+            if not cg or not cg.active or not cg.line_user_id:
+                continue
+            try:
+                ok, _ = fn(db, cg, text)
+                sent += int(bool(ok))
+            except Exception:
+                log.exception("accepted-status LINE notification failed for case %s caregiver %s", case.id, cid)
+        return sent
+
     # ---------- human actions ----------
     def accept(self, db: Session, case_id: int, actor: str, cg_id: int | None = None) -> Case:
         case = db.get(Case, case_id)
@@ -395,6 +423,8 @@ class Engine:
         self._send_ack(db, case, case.device, self._result_for(case))
         if case.msg_pending:
             self._queue_msg(case, case.device, case.msg_pending)
+        told = self._notify_accepted(db, case, actor, cg_id)
+        self._event(db, case, "accept_status_notified", actor=actor, recipients=told)
         db.commit(); self._pub(case, "case_update")
         return case
 
